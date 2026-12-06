@@ -69,17 +69,22 @@ function pickRandom<T>(arr: T[]): T {
 }
 
 function keywordMatches(triggerValue: string, text: string): boolean {
-  return triggerValue
+  if (!triggerValue) return false
+  const keywords = triggerValue
     .split(",")
     .map((k: string) => k.trim())
     .filter(Boolean)
-    .some((k: string) => {
-      try {
-        return new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text)
-      } catch {
-        return text.includes(k.toLowerCase())
-      }
-    })
+
+  // Wildcard "*" membalas semua komentar / DM yang masuk
+  if (keywords.includes("*")) return true
+
+  return keywords.some((k: string) => {
+    try {
+      return new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text)
+    } catch {
+      return text.includes(k.toLowerCase())
+    }
+  })
 }
 
 // ============================================================
