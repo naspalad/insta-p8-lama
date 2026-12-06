@@ -1,4 +1,3 @@
-
 import { getSupabaseServerClient } from "@/lib/supabase-server"
 
 const GRAPH_VERSION = "v26.0"
@@ -43,21 +42,15 @@ export type IGRecipient = {
 // ============================================================
 
 /**
- * Resolve the Instagram Business Account ID from the Page Access Token.
- *
- * Existing webhook callers only pass the Page Access Token.
- * This keeps the existing function signatures compatible while
- * ensuring that Instagram Messaging requests use the correct
- * Instagram Professional Account ID.
- *
- * The token is never logged.
+ * Resolve the target Messaging node ID (Facebook Page ID when available,
+ * or "me" fallback since Page Access Token resolves directly to the Page).
  */
-async function resolveInstagramBusinessAccountId(
+async function resolveMessagingEndpointId(
   pageAccessToken: string,
-  providedBusinessAccountId?: string,
+  providedPageId?: string,
 ): Promise<string> {
-  if (providedBusinessAccountId) {
-    return providedBusinessAccountId
+  if (providedPageId) {
+    return providedPageId
   }
 
   if (!pageAccessToken) {
@@ -66,43 +59,24 @@ async function resolveInstagramBusinessAccountId(
 
   const supabase = await getSupabaseServerClient()
 
-  const { data: user, error } = await supabase
+  const { data: user } = await supabase
     .from("users")
-    .select("business_account_id")
+    .select("page_id, business_account_id")
     .eq("access_token", pageAccessToken)
     .maybeSingle()
 
-  if (error) {
-    console.error(
-      "[ig-api] Failed to resolve Instagram Business Account ID:",
-      error.message,
-    )
-    throw new Error("Unable to resolve Instagram account")
+  if (user?.page_id) {
+    return String(user.page_id)
   }
 
-  if (!user?.business_account_id) {
-    throw new Error(
-      "Instagram Business Account ID not found for this Page Access Token",
-    )
-  }
-
-  return String(user.business_account_id)
+  // Fallback to "me" — Graph API resolves Page Access Token directly to its Page node
+  return "me"
 }
 
 // ============================================================
 // GRAPH API REQUEST
 // ============================================================
 
-/**
- * Send a POST request to Facebook Graph API.
- *
- * All requests use:
- * - graph.facebook.com
- * - Graph API v26.0
- * - Page Access Token
- *
- * The access token is sent as a query parameter and never logged.
- */
 async function post(
   path: string,
   pageAccessToken: string,
@@ -247,15 +221,9 @@ export function buildCardAttachment(card: IGCard) {
 }
 
 // ============================================================
-// FOLLOW GATE CARD
+// FOLLOW GATE CARD (Custom Bahasa Indonesia)
 // ============================================================
 
-/**
- * Kept for backward compatibility with existing webhook code.
- *
- * Unified Login migration bypasses the actual follow verification.
- * The webhook should use verifyFollowStatus() returning true.
- */
 export function buildFollowGateCard(params: {
   username: string
   ruleId: string
@@ -263,19 +231,19 @@ export function buildFollowGateCard(params: {
   subtitle?: string
 }): IGCard {
   return {
-    title: params.title ?? "Before you lose me",
+    title: params.title ?? `Haii 👋 Makasih sudah mampir ke @${params.username}!`,
     subtitle:
       params.subtitle ??
-      `Follow @${params.username} to unlock this content!`,
+      `Follow @${params.username} dulu ya biar link/materinya kebuka!`,
     buttons: [
       {
         type: "web_url",
         url: `https://instagram.com/${params.username}`,
-        title: "Follow",
+        title: "Follow dulu",
       },
       {
         type: "postback",
-        title: "I Followed! ✅",
+        title: "Udah follow ✅",
         payload: `UNLOCK_CONTENT_${params.ruleId}`,
       },
     ],
@@ -286,17 +254,6 @@ export function buildFollowGateCard(params: {
 // SEND TEXT DM / PRIVATE REPLY
 // ============================================================
 
-/**
- * Send a normal Instagram Direct Message when recipient.id is supplied.
- *
- * Send a Private Reply to an Instagram comment when recipient.comment_id
- * is supplied.
- *
- * Both use:
- * POST /{ig-business-account-id}/messages
- *
- * The existing webhook function calls remain compatible.
- */
 export async function sendTextDM(
   pageAccessToken: string,
   recipient: IGRecipient,
@@ -304,8 +261,7 @@ export async function sendTextDM(
   quickReplies?: QuickReply[],
 ): Promise<SendResult> {
   try {
-    const igBusinessAccountId =
-      await resolveInstagramBusinessAccountId(pageAccessToken)
+    const endpointId = await resolveMessagingEndpointId(pageAccessToken)
 
     if (!recipient?.id && !recipient?.comment_id) {
       return {
@@ -327,7 +283,7 @@ export async function sendTextDM(
     }
 
     return post(
-      `${igBusinessAccountId}/messages`,
+      `${endpointId}/messages`,
       pageAccessToken,
       {
         recipient,
@@ -354,8 +310,7 @@ export async function sendCardDM(
   card: IGCard,
 ): Promise<SendResult> {
   try {
-    const igBusinessAccountId =
-      await resolveInstagramBusinessAccountId(pageAccessToken)
+    const endpointId = await resolveMessagingEndpointId(pageAccessToken)
 
     if (!recipient?.id && !recipient?.comment_id) {
       return {
@@ -365,7 +320,7 @@ export async function sendCardDM(
     }
 
     return post(
-      `${igBusinessAccountId}/messages`,
+      `${endpointId}/messages`,
       pageAccessToken,
       {
         recipient,
@@ -393,8 +348,7 @@ export async function sendMediaDM(
   url: string,
 ): Promise<SendResult> {
   try {
-    const igBusinessAccountId =
-      await resolveInstagramBusinessAccountId(pageAccessToken)
+    const endpointId = await resolveMessagingEndpointId(pageAccessToken)
 
     if (!recipient?.id && !recipient?.comment_id) {
       return {
@@ -411,7 +365,7 @@ export async function sendMediaDM(
     }
 
     return post(
-      `${igBusinessAccountId}/messages`,
+      `${endpointId}/messages`,
       pageAccessToken,
       {
         recipient,
@@ -445,8 +399,7 @@ export async function sendSenderAction(
   action: "typing_on" | "typing_off" | "mark_seen",
 ): Promise<SendResult> {
   try {
-    const igBusinessAccountId =
-      await resolveInstagramBusinessAccountId(pageAccessToken)
+    const endpointId = await resolveMessagingEndpointId(pageAccessToken)
 
     if (!recipientId) {
       return {
@@ -456,7 +409,7 @@ export async function sendSenderAction(
     }
 
     return post(
-      `${igBusinessAccountId}/messages`,
+      `${endpointId}/messages`,
       pageAccessToken,
       {
         recipient: {
@@ -486,8 +439,7 @@ export async function sendMessageReaction(
   reaction = "love",
 ): Promise<SendResult> {
   try {
-    const igBusinessAccountId =
-      await resolveInstagramBusinessAccountId(pageAccessToken)
+    const endpointId = await resolveMessagingEndpointId(pageAccessToken)
 
     if (!recipientId || !messageId) {
       return {
@@ -497,7 +449,7 @@ export async function sendMessageReaction(
     }
 
     return post(
-      `${igBusinessAccountId}/messages`,
+      `${endpointId}/messages`,
       pageAccessToken,
       {
         recipient: {
@@ -524,16 +476,6 @@ export async function sendMessageReaction(
 // PUBLIC COMMENT REPLY
 // ============================================================
 
-/**
- * Publicly reply to an Instagram comment.
- *
- * Endpoint:
- * POST /{ig-comment-id}/replies
- *
- * Uses the Page Access Token associated with the Instagram account.
- * The comment ID is the endpoint identifier, so the Instagram
- * Business Account ID is not inserted into this URL.
- */
 export async function replyToComment(
   pageAccessToken: string,
   commentId: string,
