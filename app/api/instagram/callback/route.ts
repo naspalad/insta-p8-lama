@@ -140,11 +140,12 @@ export async function GET(request: NextRequest) {
     const page = connectedPages[0]
     const instagramAccount = page.instagram_business_account
 
-    const instagramId = String(instagramAccount.id)
+    const instagramIdStr = String(instagramAccount.id)
+    const instagramIdNum = Number(instagramAccount.id)
     const username =
       instagramAccount.username ||
       instagramAccount.name ||
-      `instagram_${instagramId}`
+      `instagram_${instagramIdStr}`
 
     const profilePic = instagramAccount.profile_picture_url || null
 
@@ -152,9 +153,11 @@ export async function GET(request: NextRequest) {
     const supabase = await getSupabaseServerClient()
 
     const updates: Record<string, any> = {
-      id: instagramId,
+      id: Number.isSafeInteger(instagramIdNum) ? instagramIdNum : instagramIdStr,
       username,
-      business_account_id: instagramId,
+      business_account_id: Number.isSafeInteger(instagramIdNum)
+        ? instagramIdNum
+        : instagramIdStr,
       page_id: String(page.id),
       access_token: page.access_token,
       updated_at: new Date().toISOString(),
@@ -174,13 +177,16 @@ export async function GET(request: NextRequest) {
 
     if (upsertError) {
       console.error("[Instagram OAuth] Supabase save failed:", upsertError)
-      return redirectWithError(request, "Unable to save Instagram account")
+      return redirectWithError(
+        request,
+        `DB Error: ${upsertError.message} (${upsertError.code || "no-code"})`,
+      )
     }
 
     // 5. Redirect to dashboard.
     const dashboardUrl = new URL("/dashboard", request.url)
     dashboardUrl.searchParams.set("instagram_connected", "1")
-    dashboardUrl.searchParams.set("userId", instagramId)
+    dashboardUrl.searchParams.set("userId", instagramIdStr)
     dashboardUrl.searchParams.set("username", username)
 
     if (profilePic) {
@@ -193,7 +199,7 @@ export async function GET(request: NextRequest) {
       "insta_session",
       JSON.stringify({
         username,
-        userId: instagramId,
+        userId: instagramIdStr,
       }),
       {
         path: "/",
