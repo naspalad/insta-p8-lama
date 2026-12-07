@@ -166,6 +166,14 @@ async function sendAutomationResponse(
     if (result.ok && content.message) {
       result = await sendTextDM(token, recipient, content.message, quickReplies)
     }
+  } else if (content.text_buttons) {
+    const tb = content.text_buttons
+    const tbButtons = (tb.buttons || []).filter((b: any) => b?.title && (b.type !== "web_url" || b.url))
+    if (tbButtons.length > 0) {
+      result = await sendButtonDM(token, recipient, tb.text || "", tbButtons)
+    } else {
+      result = await sendTextDM(token, recipient, tb.text || "", quickReplies)
+    }
   } else if (content.card) {
     result = await sendCardDM(token, recipient, content.card)
   } else if (content.message) {
@@ -180,6 +188,7 @@ async function sendAutomationResponse(
 
 function responsePreviewText(content: any): string {
   if (content.message) return content.message
+  if (content.text_buttons) return content.text_buttons.text || "[Text + Button]"
   if (content.card) return `[Card] ${content.card.title}`
   if (content.media?.url) return `[${content.media.type || "media"}]`
   return "[automation]"
