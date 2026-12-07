@@ -80,10 +80,31 @@ async function sendGate(
     payload: `UNLOCK_CONTENT_${ruleId}`,
   })
 
+  const errInfo = (r: any) => ({
+    code: r?.error?.code,
+    sub: r?.error?.error_subcode,
+  })
+
   let result = await sendButtonDM(token, recipient, text, buttons)
+
+  // Error sementara dari Meta (code 2 / 1 / 4 / 17): tunggu sebentar lalu coba lagi satu kali.
+  // Kalau kiriman pertama ternyata sudah masuk, percobaan kedua akan ditolak 2534025 (aman).
+  if (!result.ok && [1, 2, 4, 17].includes(Number(errInfo(result).code))) {
+    console.warn("[webhook] error sementara dari Meta, coba kirim ulang sekali")
+    await sleep(1500)
+    const retry = await sendButtonDM(token, recipient, text, buttons)
+    if (retry.ok || errInfo(retry).sub === 2534025) return retry.ok ? retry : result
+    result = retry
+  }
+
+  // Fallback ke kartu hanya kalau formatnya yang ditolak.
+  // Jangan fallback kalau komentar sudah dibalas / tidak valid (2534025) atau error sementara.
   if (!result.ok) {
-    console.warn("[webhook] button template gagal, fallback ke kartu biasa")
-    result = await sendCardDM(token, recipient, { title: text.slice(0, 80), buttons })
+    const { code, sub } = errInfo(result)
+    if (sub !== 2534025 && ![1, 2, 4, 17].includes(Number(code))) {
+      console.warn("[webhook] button template gagal, fallback ke kartu biasa")
+      result = await sendCardDM(token, recipient, { title: text.slice(0, 80), buttons })
+    }
   }
   return result
 }
