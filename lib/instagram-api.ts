@@ -41,10 +41,6 @@ export type IGRecipient = {
 // ACCOUNT RESOLUTION
 // ============================================================
 
-/**
- * Resolve the target Messaging node ID (Facebook Page ID when available,
- * or "me" fallback since Page Access Token resolves directly to the Page).
- */
 async function resolveMessagingEndpointId(
   pageAccessToken: string,
   providedPageId?: string,
@@ -221,6 +217,32 @@ export function buildCardAttachment(card: IGCard) {
 }
 
 // ============================================================
+// BUTTON TEMPLATE — teks panjang (maks 640 karakter) + maks 3 tombol
+// ============================================================
+
+export function buildButtonAttachment(text: string, buttons: IGButton[]) {
+  return {
+    attachment: {
+      type: "template",
+      payload: {
+        template_type: "button",
+        text: String(text).slice(0, 640),
+        buttons: (buttons || [])
+          .filter((button) => button.title)
+          .slice(0, 3)
+          .map((button) => ({
+            type: button.type,
+            title: button.title.slice(0, 20),
+            ...(button.type === "web_url"
+              ? { url: button.url }
+              : { payload: button.payload }),
+          })),
+      },
+    },
+  }
+}
+
+// ============================================================
 // FOLLOW GATE CARD (Custom Bahasa Indonesia)
 // ============================================================
 
@@ -334,6 +356,33 @@ export async function sendCardDM(
       ok: false,
       error: error?.message || error,
     }
+  }
+}
+
+// ============================================================
+// SEND BUTTON DM / PRIVATE REPLY (teks + tombol)
+// ============================================================
+
+export async function sendButtonDM(
+  pageAccessToken: string,
+  recipient: IGRecipient,
+  text: string,
+  buttons: IGButton[],
+): Promise<SendResult> {
+  try {
+    const endpointId = await resolveMessagingEndpointId(pageAccessToken)
+
+    if (!recipient?.id && !recipient?.comment_id) {
+      return { ok: false, error: "Missing recipient ID or comment ID" }
+    }
+
+    return post(`${endpointId}/messages`, pageAccessToken, {
+      recipient,
+      message: buildButtonAttachment(text, buttons),
+    })
+  } catch (error: any) {
+    console.error("[ig-api] sendButtonDM failed:", error?.message)
+    return { ok: false, error: error?.message || error }
   }
 }
 
