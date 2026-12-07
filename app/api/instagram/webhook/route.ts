@@ -47,6 +47,7 @@ const DEFAULT_NOT_FOLLOW_TEXT =
   "Yah, kamu belum follow @{username} nih 😅\n\nFollow dulu ya, terus klik tombol di bawah ini lagi 👇"
 const DEFAULT_GATE_BUTTON = "Udah follow ✅"
 const DEFAULT_LINK_BUTTON = "Follow dulu"
+const DEFAULT_BUTTON_HINT = "Kalau sudah follow, klik tombol di bawah ya 👇"
 
 function fillUsername(text: string, username: string): string {
   return String(text).replace(/\{username\}/g, username || "")
@@ -59,6 +60,7 @@ async function sendGate(
   ruleId: string,
   content: any,
   variant: "first" | "retry",
+  commenterId?: string,
 ) {
   const rawText =
     variant === "retry"
@@ -84,6 +86,21 @@ async function sendGate(
     code: r?.error?.code,
     sub: r?.error?.error_subcode,
   })
+
+  // Balasan privat ke komentar: kirim TEKS dulu (format ini paling stabil di Meta),
+  // lalu tombolnya menyusul sebagai DM biasa ke ID pengguna.
+  if (recipient.comment_id && commenterId) {
+    const first = await sendTextDM(token, recipient, text)
+    if (!first.ok) return first
+    await sleep(600)
+    const hint = String(content.gate_button_hint || DEFAULT_BUTTON_HINT)
+    let second = await sendButtonDM(token, { id: commenterId }, hint, buttons)
+    if (!second.ok) {
+      console.warn("[webhook] tombol gate gagal dikirim setelah teks:", JSON.stringify(second.error).slice(0, 200))
+      second = await sendCardDM(token, { id: commenterId }, { title: hint.slice(0, 80), buttons })
+    }
+    return second.ok ? second : first
+  }
 
   let result = await sendButtonDM(token, recipient, text, buttons)
 
@@ -167,7 +184,7 @@ async function sendAutomationResponse(
   token: string,
   recipient: { id?: string; comment_id?: string },
   content: any,
-  opts: { skipTyping?: boolean } = {},
+  opts: { skipTyping?: boolean; userId?: string } = {},
 ) {
   const delaySeconds = Number(content.delay_seconds) || 0
   const useTyping = content.typing_indicator === true && recipient.id && !opts.skipTyping
@@ -190,7 +207,19 @@ async function sendAutomationResponse(
   } else if (content.text_buttons) {
     const tb = content.text_buttons
     const tbButtons = (tb.buttons || []).filter((b: any) => b?.title && (b.type !== "web_url" || b.url))
-    if (tbButtons.length > 0) {
+    if (tbButtons.length > 0 && recipient.comment_id && opts.userId) {
+      // Komentar: teks dulu lewat balasan privat, tombol menyusul lewat DM biasa
+      result = await sendTextDM(token, recipient, tb.text || "")
+      if (result.ok) {
+        await sleep(600)
+        const hint = String(content.buttons_hint || "Klik tombol di bawah ya 👇")
+        const second = await sendButtonDM(token, { id: opts.userId }, hint, tbButtons)
+        if (!second.ok) {
+          console.warn("[webhook] tombol konten gagal:", JSON.stringify(second.error).slice(0, 200))
+          await sendCardDM(token, { id: opts.userId }, { title: hint.slice(0, 80), buttons: tbButtons })
+        }
+      }
+    } else if (tbButtons.length > 0) {
       result = await sendButtonDM(token, recipient, tb.text || "", tbButtons)
     } else {
       result = await sendTextDM(token, recipient, tb.text || "", quickReplies)
@@ -416,17 +445,19 @@ export async function POST(request: NextRequest) {
               console.log(`[webhook] ✅ Komentar: @${senderId} sudah follow — kirim konten`)
               await sendAutomationResponse(user.access_token, { comment_id: commentId }, content, {
                 skipTyping: true,
+                userId: senderId,
               })
             } else {
               console.log(
                 `[webhook] 🔒 Komentar: @${senderId} follow=${followResult.follows} — kirim pesan follow dulu + tombol`,
               )
-              const gate = await sendGate(user.access_token, { comment_id: commentId }, user, match.id, content, "first")
+              const gate = await sendGate(user.access_token, { comment_id: commentId }, user, match.id, content, "first", senderId)
               if (!gate.ok) console.error("[webhook] gagal kirim gate:", JSON.stringify(gate.error).slice(0, 300))
             }
           } else {
             await sendAutomationResponse(user.access_token, { comment_id: commentId }, content, {
               skipTyping: true,
+              userId: senderId,
             })
           }
         }
