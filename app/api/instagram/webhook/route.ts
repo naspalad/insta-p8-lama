@@ -87,19 +87,12 @@ async function sendGate(
     sub: r?.error?.error_subcode,
   })
 
-  // Balasan privat ke komentar: kirim TEKS dulu (format ini paling stabil di Meta),
-  // lalu tombolnya menyusul sebagai DM biasa ke ID pengguna.
-  if (recipient.comment_id && commenterId) {
-    const first = await sendTextDM(token, recipient, text)
-    if (!first.ok) return first
-    await sleep(600)
-    const hint = String(content.gate_button_hint || DEFAULT_BUTTON_HINT)
-    let second = await sendButtonDM(token, { id: commenterId }, hint, buttons)
-    if (!second.ok) {
-      console.warn("[webhook] tombol gate gagal dikirim setelah teks:", JSON.stringify(second.error).slice(0, 200))
-      second = await sendCardDM(token, { id: commenterId }, { title: hint.slice(0, 80), buttons })
-    }
-    return second.ok ? second : first
+  // Opsi format kartu (generic template). Aktifkan dengan gate_format: "card" di response_content.
+  if (content.gate_format === "card") {
+    const lines = text.split("\n").map((l: string) => l.trim()).filter(Boolean)
+    const title = (lines[0] || text).slice(0, 80)
+    const subtitle = lines.slice(1).join(" ").slice(0, 80) || undefined
+    return sendCardDM(token, recipient, { title, subtitle, buttons })
   }
 
   let result = await sendButtonDM(token, recipient, text, buttons)
@@ -207,19 +200,7 @@ async function sendAutomationResponse(
   } else if (content.text_buttons) {
     const tb = content.text_buttons
     const tbButtons = (tb.buttons || []).filter((b: any) => b?.title && (b.type !== "web_url" || b.url))
-    if (tbButtons.length > 0 && recipient.comment_id && opts.userId) {
-      // Komentar: teks dulu lewat balasan privat, tombol menyusul lewat DM biasa
-      result = await sendTextDM(token, recipient, tb.text || "")
-      if (result.ok) {
-        await sleep(600)
-        const hint = String(content.buttons_hint || "Klik tombol di bawah ya 👇")
-        const second = await sendButtonDM(token, { id: opts.userId }, hint, tbButtons)
-        if (!second.ok) {
-          console.warn("[webhook] tombol konten gagal:", JSON.stringify(second.error).slice(0, 200))
-          await sendCardDM(token, { id: opts.userId }, { title: hint.slice(0, 80), buttons: tbButtons })
-        }
-      }
-    } else if (tbButtons.length > 0) {
+    if (tbButtons.length > 0) {
       result = await sendButtonDM(token, recipient, tb.text || "", tbButtons)
     } else {
       result = await sendTextDM(token, recipient, tb.text || "", quickReplies)
