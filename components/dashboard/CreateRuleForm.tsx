@@ -43,7 +43,7 @@ export function CreateRuleForm({ userId, triggerSource, onSuccess, editRule }: C
   const [hasSelectedReelOption, setHasSelectedReelOption] = useState<boolean>(false)
 
   /* ---------- THEN ---------- */
-  const [type, setType] = useState<"text" | "card" | "media">("text")
+  const [type, setType] = useState<"text" | "buttons" | "card" | "media">("text")
   const [messageText, setMessageText] = useState("")
   const [cardTitle, setCardTitle] = useState("")
   const [cardSubtitle, setCardSubtitle] = useState("")
@@ -108,6 +108,9 @@ export function CreateRuleForm({ userId, triggerSource, onSuccess, editRule }: C
 
     if (content.media?.url) {
       setType("media"); setMediaUrl(content.media.url); setMediaType(content.media.type || "image"); setMessageText(content.message || "")
+    } else if (content.text_buttons) {
+      setType("buttons"); setMessageText(content.text_buttons.text || "")
+      setButtons((content.text_buttons.buttons || []).map((b: any, i: number) => ({ id: `${Date.now()}_tb${i}`, ...b })))
     } else if (content.card) {
       setType("card"); setCardTitle(content.card.title || ""); setCardSubtitle(content.card.subtitle || ""); setCardImage(content.card.image_url || "")
       setButtons((content.card.buttons || []).map((b: any, i: number) => ({ id: `${Date.now()}_${i}`, ...b })))
@@ -168,7 +171,7 @@ export function CreateRuleForm({ userId, triggerSource, onSuccess, editRule }: C
 
   const thenValid =
     replyMode === "public_only" ||
-    (type === "text" ? messageText.trim().length > 0 : type === "card" ? cardTitle.trim().length > 0 : mediaUrl.trim().length > 0)
+    ((type === "text" || type === "buttons") ? messageText.trim().length > 0 : type === "card" ? cardTitle.trim().length > 0 : mediaUrl.trim().length > 0)
   const canSave = whenValid && thenValid && name.trim().length > 0
 
   const stepValid = [
@@ -194,6 +197,7 @@ export function CreateRuleForm({ userId, triggerSource, onSuccess, editRule }: C
               : "someone replies to your story"
     const what =
       replyMode === "public_only" ? "reply publicly"
+        : type === "buttons" ? "send them a message with buttons"
         : type === "card" ? "send them a card with buttons"
           : type === "media" ? `send them ${mediaType === "image" ? "an image" : `a ${mediaType}`}`
             : "send them a DM"
@@ -228,6 +232,19 @@ export function CreateRuleForm({ userId, triggerSource, onSuccess, editRule }: C
 
     if (type === "text") {
       content.message = messageText
+    } else if (type === "buttons") {
+      const tbButtons = buttons
+        .map((b) => {
+          if (b.type === "web_url") {
+            let cleanUrl = b.url?.trim() || ""
+            if (cleanUrl.startsWith("https://https://")) cleanUrl = cleanUrl.replace("https://https://", "https://")
+            if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) cleanUrl = "https://" + cleanUrl
+            return { type: "web_url" as const, title: b.title.trim().slice(0, 20), url: cleanUrl }
+          }
+          return { type: "postback" as const, title: b.title.trim().slice(0, 20), payload: b.payload }
+        })
+        .filter((b) => b.title)
+      content.text_buttons = { text: messageText, buttons: tbButtons }
     } else if (type === "media") {
       content.media = { type: mediaType, url: mediaUrl.trim() }
       if (messageText.trim()) content.message = messageText
@@ -550,9 +567,10 @@ export function CreateRuleForm({ userId, triggerSource, onSuccess, editRule }: C
                 <div className="space-y-5 pt-2">
                   <div className="space-y-2">
                     <FieldLabel>Direct Message Format</FieldLabel>
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       {([
                         { key: "text" as const, icon: <MessageCircle className="w-4.5 h-4.5" />, label: "Text Only" },
+                        { key: "buttons" as const, icon: <Link2 className="w-4.5 h-4.5" />, label: "Text + Button" },
                         { key: "card" as const, icon: <Link2 className="w-4.5 h-4.5" />, label: "Card / Link" },
                         { key: "media" as const, icon: <ImageIcon className="w-4.5 h-4.5" />, label: "Rich Media" },
                       ]).map(({ key, icon, label }) => (
@@ -583,6 +601,61 @@ export function CreateRuleForm({ userId, triggerSource, onSuccess, editRule }: C
                         placeholder="Type the message to send in DMs..."
                       />
                       <p className="font-mono-ui text-[10px] text-muted-foreground text-right">{messageText.length}/1000</p>
+                    </div>
+                  )}
+
+                  {type === "buttons" && (
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <FieldLabel>Isi pesan</FieldLabel>
+                        <textarea
+                          value={messageText}
+                          onChange={(e) => setMessageText(e.target.value)}
+                          rows={6}
+                          maxLength={640}
+                          className="w-full bg-muted/30 border border-border rounded-2xl px-4 py-3.5 text-sm text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:border-accent-yellow/50 transition-colors"
+                          placeholder={"Siap, ini dia aksesnya ya! Langsung klik tombol di bawah.\n\nSelamat mencoba! 🤩"}
+                        />
+                        <p className="font-mono-ui text-[10px] text-muted-foreground text-right">{messageText.length}/640</p>
+                      </div>
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between border-b border-border pb-2">
+                          <FieldLabel>Tombol ({buttons.length}/3)</FieldLabel>
+                          <button type="button" onClick={addButton} disabled={buttons.length >= 3}
+                            className="font-mono-ui text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-40 flex items-center gap-1 transition-colors">
+                            <Plus className="w-3 h-3" /> Tambah tombol
+                          </button>
+                        </div>
+                        {buttons.map((btn) => (
+                          <div key={btn.id} className="flex gap-2 items-center bg-white/[0.02] p-3 rounded-2xl border border-border">
+                            <input
+                              value={btn.title}
+                              onChange={(e) => updateButton(btn.id, "title", e.target.value)}
+                              maxLength={20}
+                              className="h-8 text-xs flex-1 bg-transparent border-none px-2 text-foreground placeholder:text-muted-foreground focus:outline-none"
+                              placeholder="Download Sekarang"
+                            />
+                            <select
+                              value={btn.type}
+                              onChange={(e) => updateButton(btn.id, "type", e.target.value)}
+                              className="h-8 text-[11px] bg-black border border-border rounded-lg px-2 text-foreground focus:outline-none"
+                            >
+                              <option value="web_url">Buka Link</option>
+                              <option value="postback">Trigger Flow</option>
+                            </select>
+                            <input
+                              value={btn.type === "web_url" ? btn.url : btn.payload}
+                              onChange={(e) => updateButton(btn.id, btn.type === "web_url" ? "url" : "payload", e.target.value)}
+                              className="h-8 text-xs flex-1 bg-transparent border-none px-2 text-foreground placeholder:text-muted-foreground focus:outline-none font-mono"
+                              placeholder={btn.type === "web_url" ? "https://link-kamu" : "flow_keyword"}
+                            />
+                            <button type="button" onClick={() => removeButton(btn.id)} className="text-muted-foreground hover:text-red-400 p-1.5 transition-colors">
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        ))}
+                        <p className="text-xs text-muted-foreground">Label tombol maksimal 20 karakter. Pakai "Buka Link" untuk tombol download.</p>
+                      </div>
                     </div>
                   )}
 
@@ -900,6 +973,18 @@ export function CreateRuleForm({ userId, triggerSource, onSuccess, editRule }: C
                           {messageText || "Type message content..."}
                         </div>
                       )}
+                      {type === "buttons" && (
+                        <div className="bg-muted border border-border rounded-2xl overflow-hidden w-56 shadow-2xl">
+                          <div className="px-3 py-2.5 text-xs text-foreground whitespace-pre-wrap break-words leading-relaxed">
+                            {messageText || "Isi pesan..."}
+                          </div>
+                          {buttons.filter((b) => b.title).map((b) => (
+                            <div key={b.id} className="border-t border-border py-2 text-center text-[10px] font-bold text-foreground bg-white/[0.02]">
+                              {b.title}
+                            </div>
+                          ))}
+                        </div>
+                      )}
                       {type === "card" && (
                         <div className="bg-muted border border-border rounded-2xl overflow-hidden w-48 shadow-2xl">
                           {cardImage && cardImage.startsWith("http") && (
@@ -993,7 +1078,7 @@ function incomingMsg(triggerSource: string, triggers: string[]): string {
 }
 
 function hasDMContent(type: string, messageText: string, cardTitle: string, mediaUrl: string): boolean {
-  if (type === "text" && messageText.trim().length > 0) return true
+  if ((type === "text" || type === "buttons") && messageText.trim().length > 0) return true
   if (type === "card" && cardTitle.trim().length > 0) return true
   if (type === "media" && mediaUrl.trim().length > 0) return true
   return false
