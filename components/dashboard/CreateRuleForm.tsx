@@ -61,6 +61,11 @@ export function CreateRuleForm({ userId, triggerSource, onSuccess, editRule }: C
   /* ---------- EXTRAS ---------- */
   const [name, setName] = useState("")
   const [checkFollow, setCheckFollow] = useState(false)
+  const [gateText, setGateText] = useState("")
+  const [notFollowText, setNotFollowText] = useState("")
+  const [gateButtonLabel, setGateButtonLabel] = useState("")
+  const [gateLinkLabel, setGateLinkLabel] = useState("")
+  const [gateShowLink, setGateShowLink] = useState(true)
   const [delaySeconds, setDelaySeconds] = useState(0)
   const [typingIndicator, setTypingIndicator] = useState(false)
 
@@ -114,6 +119,11 @@ export function CreateRuleForm({ userId, triggerSource, onSuccess, editRule }: C
     setPublicReplies(content.public_replies || [])
     setIncludeReplies(content.include_replies === true)
     setCheckFollow(content.check_follow === true)
+    setGateText(content.gate_text || "")
+    setNotFollowText(content.not_follow_text || "")
+    setGateButtonLabel(content.gate_button_label || "")
+    setGateLinkLabel(content.gate_link_label || "")
+    setGateShowLink(content.gate_show_follow_link !== false)
     setDelaySeconds(Number(content.delay_seconds) || 0)
     setTypingIndicator(content.typing_indicator === true)
     
@@ -198,6 +208,13 @@ export function CreateRuleForm({ userId, triggerSource, onSuccess, editRule }: C
     const isReplyAll = triggerSource === "comment" && triggers.length === 0
 
     const content: any = { check_follow: checkFollow }
+    if (checkFollow) {
+      if (gateText.trim()) content.gate_text = gateText.trim()
+      if (notFollowText.trim()) content.not_follow_text = notFollowText.trim()
+      if (gateButtonLabel.trim()) content.gate_button_label = gateButtonLabel.trim().slice(0, 20)
+      if (gateLinkLabel.trim()) content.gate_link_label = gateLinkLabel.trim().slice(0, 20)
+      if (!gateShowLink) content.gate_show_follow_link = false
+    }
     if (delaySeconds > 0) content.delay_seconds = delaySeconds
     if (typingIndicator) content.typing_indicator = true
     if (triggerSource === "comment") {
@@ -691,6 +708,47 @@ export function CreateRuleForm({ userId, triggerSource, onSuccess, editRule }: C
               <div className="space-y-4">
                 <FieldLabel>Delivery options</FieldLabel>
                 <ToggleRow icon={<Lock className="w-5 h-5" />} title="Follow gate required" sub="Only followers get the payload. Non-followers get follow prompt first." on={checkFollow} onToggle={() => setCheckFollow(!checkFollow)} />
+                {checkFollow && (
+                  <div className="space-y-4 p-4 rounded-2xl border border-border bg-white/[0.01]">
+                    <div className="space-y-2">
+                      <FieldLabel>Pesan awal (minta follow)</FieldLabel>
+                      <textarea
+                        value={gateText}
+                        onChange={(e) => setGateText(e.target.value)}
+                        rows={5}
+                        maxLength={600}
+                        placeholder={"Haii 👋 Makasih sudah tertarik!\n\nSebelum aku kirim aksesnya, follow Instagram @{username} dulu yaa ✅\n\nKalau udah, klik tombol di bawah ini 👇"}
+                        className="w-full rounded-xl border border-border bg-transparent p-3 text-sm outline-none"
+                      />
+                      <p className="text-xs text-muted-foreground">Kosongkan untuk pakai teks bawaan. Tulis {"{username}"} untuk menyisipkan nama akunmu.</p>
+                    </div>
+                    <div className="space-y-2">
+                      <FieldLabel>Pesan kalau belum follow</FieldLabel>
+                      <textarea
+                        value={notFollowText}
+                        onChange={(e) => setNotFollowText(e.target.value)}
+                        rows={4}
+                        maxLength={600}
+                        placeholder={"Yah, kamu belum follow @{username} nih 😅\n\nFollow dulu ya, terus klik tombol di bawah ini lagi 👇"}
+                        className="w-full rounded-xl border border-border bg-transparent p-3 text-sm outline-none"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-2">
+                        <FieldLabel>Tombol utama</FieldLabel>
+                        <TextField value={gateButtonLabel} onChange={setGateButtonLabel} placeholder="Udah follow ✅" />
+                      </div>
+                      <div className="space-y-2">
+                        <FieldLabel>Tombol ke profil</FieldLabel>
+                        <TextField value={gateLinkLabel} onChange={setGateLinkLabel} placeholder="Follow dulu" />
+                      </div>
+                    </div>
+                    <label className="flex items-center gap-2 text-sm cursor-pointer">
+                      <input type="checkbox" checked={gateShowLink} onChange={(e) => setGateShowLink(e.target.checked)} />
+                      Tampilkan tombol ke profil
+                    </label>
+                  </div>
+                )}
                 <ToggleRow icon={<Eye className="w-5 h-5" />} title="Mimic active typing status" sub="Displays typing bubble indicators to look completely organic." on={typingIndicator} onToggle={() => setTypingIndicator(!typingIndicator)} />
                 
                 <div className="flex items-center justify-between p-4 rounded-2xl border border-border bg-white/[0.01]">
