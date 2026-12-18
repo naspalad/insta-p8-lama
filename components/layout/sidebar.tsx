@@ -3,9 +3,10 @@
 import type React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { ChevronLeft, ChevronRight, LifeBuoy, LogOut, Zap } from "lucide-react"
+import { ChevronLeft, ChevronRight, LifeBuoy, LogOut, Plus, Zap } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { ThemeToggle } from "@/components/theme-toggle"
+import type { InstagramAccount } from "@/hooks/use-instagram-session"
 
 const NAV = [
   { href: "/dashboard", label: "Home", icon: "/icons/home.svg" },
@@ -22,9 +23,26 @@ interface SidebarProps extends React.HTMLAttributes<HTMLDivElement> {
   onNavigate?: () => void
   collapsed?: boolean
   onToggle?: () => void
+  accounts?: InstagramAccount[]
+  activeAccountId?: string | null
+  onSwitchAccount?: (id: string) => void
+  onConnectAnother?: () => void
 }
 
-export function Sidebar({ className, username = "creator", profilePic, onLogout, onNavigate, collapsed = false, onToggle, ...props }: SidebarProps) {
+export function Sidebar({
+  className,
+  username = "creator",
+  profilePic,
+  onLogout,
+  onNavigate,
+  collapsed = false,
+  onToggle,
+  accounts = [],
+  activeAccountId,
+  onSwitchAccount,
+  onConnectAnother,
+  ...props
+}: SidebarProps) {
   const pathname = usePathname()
 
   const itemClass = (active: boolean) => cn(
@@ -32,6 +50,14 @@ export function Sidebar({ className, username = "creator", profilePic, onLogout,
     collapsed ? "justify-center px-0" : "gap-3 px-3",
     active ? "bg-sidebar-accent text-sidebar-foreground" : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
   )
+
+  const handleAccountChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    if (e.target.value === "__connect__") {
+      onConnectAnother?.()
+      return
+    }
+    onSwitchAccount?.(e.target.value)
+  }
 
   return (
     <aside className={cn("flex flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground", className)} {...props}>
@@ -44,6 +70,29 @@ export function Sidebar({ className, username = "creator", profilePic, onLogout,
       </div>
 
       {collapsed && onToggle && <div className="px-3 pt-3"><button onClick={onToggle} aria-label="Expand sidebar" title="Expand sidebar" className="flex size-10 w-full items-center justify-center rounded-lg text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"><ChevronRight className="size-4" /></button></div>}
+
+      {!collapsed && accounts.length > 0 && (
+        <div className="px-3 pt-3">
+          <label htmlFor="ig-account-switch" className="mb-1.5 block px-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Akun Instagram
+          </label>
+          <div className="relative">
+            <select
+              id="ig-account-switch"
+              value={activeAccountId ?? ""}
+              onChange={handleAccountChange}
+              className="w-full appearance-none rounded-lg border border-sidebar-border bg-sidebar px-2.5 py-2 pr-7 text-xs font-medium text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+            >
+              {accounts.map(account => (
+                <option key={account.id} value={account.id}>
+                  @{account.username}
+                </option>
+              ))}
+              <option value="__connect__">+ Hubungkan akun lain</option>
+            </select>
+          </div>
+        </div>
+      )}
 
       <nav className="flex-1 space-y-1 px-3 py-3" aria-label="Dashboard navigation">
         {NAV.map(item => {
@@ -60,6 +109,11 @@ export function Sidebar({ className, username = "creator", profilePic, onLogout,
           <img src="/icons/profile.svg" alt="" className="size-4 shrink-0 dark:invert" />
           {!collapsed && <span>Preferences</span>}
         </Link>
+        {collapsed && (
+          <button onClick={onConnectAnother} aria-label="Connect another account" title="Connect another account" className={itemClass(false)}>
+            <Plus className="size-4 shrink-0" />
+          </button>
+        )}
         <a href="https://t.me/instagramautomationp8" target="_blank" rel="noopener noreferrer" aria-label={collapsed ? "Help and support" : undefined} title={collapsed ? "Help and support" : undefined} className={itemClass(false)}>
           <LifeBuoy className="size-4 shrink-0" />
           {!collapsed && <span>Help and support</span>}
