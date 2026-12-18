@@ -1,12 +1,54 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 
+export interface InstagramAccount {
+  id: string
+  username: string
+  profilePic: string | null
+}
+
+const ACCOUNTS_KEY = "ig_accounts"
+const ACTIVE_KEY = "ig_active_account_id"
+const SWITCH_EVENT = "ig-account-switch"
+const ACCOUNTS_UPDATED_EVENT = "ig-accounts-updated"
+
+function loadAccounts(): InstagramAccount[] {
+  try {
+    const raw = localStorage.getItem(ACCOUNTS_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed)) return parsed
+    }
+  } catch {
+    // ignore malformed storage
+  }
+
+  // Migrate legacy single-account storage from before multi-account support.
+  const legacyId = localStorage.getItem("ig_user_id")
+  const legacyName = localStorage.getItem("ig_username")
+  if (legacyId && legacyName) {
+    return [
+      {
+        id: legacyId,
+        username: legacyName,
+        profilePic: localStorage.getItem("ig_profile_pic"),
+      },
+    ]
+  }
+
+  return []
+}
+
+function saveAccounts(accounts: InstagramAccount[]) {
+  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts))
+  window.dispatchEvent(new CustomEvent(ACCOUNTS_UPDATED_EVENT))
+}
+
 export function useInstagramSession() {
-  const [username, setUsername] = useState<string | null>(null)
-  const [userId, setUserId] = useState<string | null>(null)
-  const [profilePic, setProfilePic] = useState<string | null>(null)
+  const [accounts, setAccounts] = useState<InstagramAccount[]>([])
+  const [activeAccountId, setActiveAccountId] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
   const searchParams = useSearchParams()
@@ -18,54 +60,133 @@ export function useInstagramSession() {
     const callbackUsername = searchParams.get("username")
     const callbackProfilePic = searchParams.get("profilePic")
 
-    if (connected === "1" && callbackUserId && callbackUsername) {
-      localStorage.setItem("ig_user_id", callbackUserId)
-      localStorage.setItem("ig_username", callbackUsername)
+    let currentAccounts = loadAccounts()
 
-      if (callbackProfilePic) {
-        localStorage.setItem("ig_profile_pic", callbackProfilePic)
+    if (connected === "1" && callbackUserId && callbackUsername) {
+      const newAccount: InstagramAccount = {
+        id: callbackUserId,
+        username: callbackUsername,
+        profilePic: callbackProfilePic || null,
       }
 
-      setUserId(callbackUserId)
-      setUsername(callbackUsername)
-      setProfilePic(callbackProfilePic)
+      const existingIndex = currentAccounts.findIndex(a => a.id === newAccount.id)
+      if (existingIndex >= 0) {
+        currentAccounts = [...currentAccounts]
+        currentAccounts[existingIndex] = newAccount
+      } else {
+        currentAccounts = [...currentAccounts, newAccount]
+      }
+
+      saveAccounts(currentAccounts)
+      localStorage.setItem(ACTIVE_KEY, newAccount.id)
+
+      setAccounts(currentAccounts)
+      setActiveAccountId(newAccount.id)
 
       router.replace("/dashboard")
       setIsLoading(false)
       return
     }
 
-    const savedId = localStorage.getItem("ig_user_id")
-    const savedName = localStorage.getItem("ig_username")
-    const savedProfilePic = localStorage.getItem("ig_profile_pic")
+    setAccounts(currentAccounts)
 
-    if (savedId && savedName) {
-      setUserId(savedId)
-      setUsername(savedName)
-      setProfilePic(savedProfilePic)
+    const savedActive = localStorage.getItem(ACTIVE_KEY)
+    const activeStillExists = currentAccounts.some(a => a.id === savedActive)
+
+    if (savedActive && activeStillExists) {
+      setActiveAccountId(savedActive)
+    } else if (currentAccounts.length > 0) {
+      localStorage.setItem(ACTIVE_KEY, currentAccounts[0].id)
+      setActiveAccountId(currentAccounts[0].id)
+    } else {
+      setActiveAccountId(null)
     }
 
     setIsLoading(false)
   }, [searchParams, router])
 
-  const logout = () => {
+  // Keep every component that uses this hook in sync when the active
+  // account or the account list changes somewhere else in the tree
+  // (e.g. the sidebar switcher vs. a dashboard page both call this hook
+  // independently; they don't share React state, only localStorage).
+  useEffect(() => {
+    function handleSwitch(event: Event) {
+      const id = (event as CustomEvent<string>).detail
+      setActiveAccountId(id)
+    }
+    function handleAccountsUpdated() {
+      setAccounts(loadAccounts())
+    }
+
+    window.addEventListener(SWITCH_EVENT, handleSwitch)
+    window.addEventListener(ACCOUNTS_UPDATED_EVENT, handleAccountsUpdated)
+    return () => {
+      window.removeEventListener(SWITCH_EVENT, handleSwitch)
+      window.removeEventListener(ACCOUNTS_UPDATED_EVENT, handleAccountsUpdated)
+    }
+  }, [])
+
+  const switchAccount = useCallback((id: string) => {
+    localStorage.setItem(ACTIVE_KEY, id)
+    setActiveAccountId(id)
+    window.dispatchEvent(new CustomEvent(SWITCH_EVENT, { detail: id }))
+  }, [])
+
+  const removeAccount = useCallback((id: string) => {
+    const current = loadAccounts()
+    const next = current.filter(a => a.id !== id)
+    saveAccounts(next)
+    setAccounts(next)
+
+    const savedActive = localStorage.getItem(ACTIVE_KEY)
+    if (savedActive === id) {
+      const nextActiveId = next[0]?.id ?? null
+      if (nextActiveId) {
+        localStorage.setItem(ACTIVE_KEY, nextActiveId)
+      } else {
+        localStorage.removeItem(ACTIVE_KEY)
+      }
+      setActiveAccountId(nextActiveId)
+      window.dispatchEvent(new CustomEvent(SWITCH_EVENT, { detail: nextActiveId }))
+    }
+  }, [])
+
+  const connectAnotherAccount = useCallback(() => {
+    window.location.href = "/api/instagram/login"
+  }, [])
+
+  const logout = useCallback(() => {
+    localStorage.removeItem(ACCOUNTS_KEY)
+    localStorage.removeItem(ACTIVE_KEY)
+    // Clean up legacy keys from the single-account version too.
     localStorage.removeItem("ig_user_id")
     localStorage.removeItem("ig_username")
     localStorage.removeItem("ig_profile_pic")
 
     document.cookie = "insta_session=; Max-Age=0; path=/;"
 
-    setUsername(null)
-    setUserId(null)
-    setProfilePic(null)
+    setAccounts([])
+    setActiveAccountId(null)
 
     router.push("/")
-  }
+  }, [router])
+
+  const activeAccount = accounts.find(a => a.id === activeAccountId) || null
 
   return {
-    userId,
-    username,
-    profilePic,
+    // Kept for backward compatibility with every page that already
+    // destructures these three fields from the hook.
+    userId: activeAccount?.id ?? null,
+    username: activeAccount?.username ?? null,
+    profilePic: activeAccount?.profilePic ?? null,
+
+    // New: multi-account support.
+    accounts,
+    activeAccountId,
+    switchAccount,
+    removeAccount,
+    connectAnotherAccount,
+
     isLoading,
     logout,
   }
