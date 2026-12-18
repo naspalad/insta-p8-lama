@@ -5,14 +5,19 @@ import { Button } from "@/components/ui/button"
 import { Menu } from "lucide-react"
 import { Sidebar } from "@/components/layout/sidebar"
 import { useState } from "react"
+import type { InstagramAccount } from "@/hooks/use-instagram-session"
 
 export interface MobileNavProps {
     username?: string
     profilePic?: string | null
     onLogout?: () => void
+    accounts?: InstagramAccount[]
+    activeAccountId?: string | null
+    onSwitchAccount?: (id: string) => void
+    onConnectAnother?: () => void
 }
 
-export function MobileNav({ username, profilePic, onLogout }: MobileNavProps) {
+export function MobileNav({ username, profilePic, onLogout, accounts, activeAccountId, onSwitchAccount, onConnectAnother }: MobileNavProps) {
     const [open, setOpen] = useState(false)
 
     return (
@@ -29,6 +34,10 @@ export function MobileNav({ username, profilePic, onLogout }: MobileNavProps) {
                     profilePic={profilePic}
                     onLogout={onLogout}
                     onNavigate={() => setOpen(false)}
+                    accounts={accounts}
+                    activeAccountId={activeAccountId}
+                    onSwitchAccount={onSwitchAccount}
+                    onConnectAnother={onConnectAnother}
                 />
             </SheetContent>
         </Sheet>
