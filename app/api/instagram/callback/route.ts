@@ -149,7 +149,39 @@ export async function GET(request: NextRequest) {
 
     const profilePic = instagramAccount.profile_picture_url || null
 
-    // 4. Save the Instagram Business Account and Page Access Token.
+    // 4. Subscribe this Page to our app's webhook so Meta actually starts
+    // delivering comment/message events for it. Without this call, a Page
+    // can have every permission granted and still never trigger our
+    // webhook — Meta requires an explicit per-Page subscription on top of
+    // the user/asset permission grant. This is done again on every
+    // (re)connect so it self-heals if it was ever missed (as it was for
+    // accounts connected before this fix existed).
+    try {
+      const subscribeUrl = new URL(`${GRAPH}/${page.id}/subscribed_apps`)
+      subscribeUrl.searchParams.set("subscribed_fields", "comments,messages,messaging_postbacks")
+      subscribeUrl.searchParams.set("access_token", page.access_token)
+
+      const subscribeResponse = await fetch(subscribeUrl.toString(), {
+        method: "POST",
+        cache: "no-store",
+      })
+      const subscribeData = await subscribeResponse.json()
+
+      if (!subscribeResponse.ok || subscribeData.error || subscribeData.success !== true) {
+        console.error(
+          "[Instagram OAuth] Page webhook subscription failed:",
+          subscribeData.error || subscribeData,
+        )
+      } else {
+        console.log(
+          `[Instagram OAuth] Page ${page.id} (${username}) subscribed to app webhook.`,
+        )
+      }
+    } catch (error) {
+      console.error("[Instagram OAuth] Page webhook subscription request failed:", error)
+    }
+
+    // 5. Save the Instagram Business Account and Page Access Token.
     const supabase = await getSupabaseServerClient()
 
     const updates: Record<string, any> = {
@@ -183,7 +215,7 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    // 5. Redirect to dashboard.
+    // 6. Redirect to dashboard.
     const dashboardUrl = new URL("/dashboard", request.url)
     dashboardUrl.searchParams.set("instagram_connected", "1")
     dashboardUrl.searchParams.set("userId", instagramIdStr)
