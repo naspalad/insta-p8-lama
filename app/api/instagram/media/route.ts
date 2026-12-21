@@ -16,9 +16,13 @@ export async function GET(request: NextRequest) {
 
     const supabase = await getSupabaseServerClient()
 
+    // business_account_id is a Postgres bigint. Over PostgREST that comes
+    // back as a JSON number, and Instagram/Facebook ids are 17 digits —
+    // past what a JS number can hold exactly — so it must be cast to
+    // text here, or some ids get silently rounded to a different id.
     const { data: user, error: userError } = await supabase
       .from("users")
-      .select("access_token,business_account_id")
+      .select("access_token, business_account_id::text")
       .eq("id", userId)
       .single()
 
