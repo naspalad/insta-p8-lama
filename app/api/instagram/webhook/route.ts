@@ -20,6 +20,14 @@ import { generateAIReply } from "@/lib/ai-reply"
 const WEBHOOK_VERIFY_TOKEN = process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN
 const APP_SECRET = process.env.INSTAGRAM_APP_SECRET
 
+// Postgres `bigint` columns (id, business_account_id) come back over
+// PostgREST as plain JSON numbers. Instagram/Facebook IDs are 17 digits,
+// past Number.MAX_SAFE_INTEGER (2^53-1), so JS silently rounds some of
+// them to a different number (e.g. ...411 becomes ...412). Casting both
+// columns to text in the select keeps the exact id Meta gave us.
+const USERS_SAFE_SELECT =
+  "id::text, username, access_token, token_expires_at, business_account_id::text, page_id, groq_auto_reply_enabled, ai_context, groq_api_key, ai_base_url, ai_model, created_at, updated_at"
+
 function isValidSignature(rawBody: string, signatureHeader: string | null): boolean {
   if (!APP_SECRET || !signatureHeader?.startsWith("sha256=")) return false
   const received = signatureHeader.slice("sha256=".length)
@@ -296,7 +304,7 @@ export async function POST(request: NextRequest) {
       // ---------- User resolution: direct, payload fallback, token verify ----------
       let { data: user } = await supabase
         .from("users")
-        .select("*")
+        .select(USERS_SAFE_SELECT)
         .or(`business_account_id.eq.${webhookId},page_id.eq.${webhookId}`)
         .single()
 
@@ -316,7 +324,7 @@ export async function POST(request: NextRequest) {
           if (candidateId === webhookId) continue
           const { data: fallbackUser } = await supabase
             .from("users")
-            .select("*")
+            .select(USERS_SAFE_SELECT)
             .or(`business_account_id.eq.${candidateId},page_id.eq.${candidateId}`)
             .single()
           if (fallbackUser) {
@@ -328,7 +336,7 @@ export async function POST(request: NextRequest) {
       }
 
       if (!user) {
-        const { data: allUsers } = await supabase.from("users").select("*")
+        const { data: allUsers } = await supabase.from("users").select(USERS_SAFE_SELECT)
         if (allUsers) {
           for (const candidate of allUsers) {
             if (!candidate.access_token) continue
