@@ -157,8 +157,12 @@ export async function GET(request: NextRequest) {
     // (re)connect so it self-heals if it was ever missed (as it was for
     // accounts connected before this fix existed).
     try {
-      const subscribeUrl = new URL(`${GRAPH}/${page.id}/subscribed_apps`)
-      subscribeUrl.searchParams.set("subscribed_fields", "comments,messages,messaging_postbacks")
+      // The "comments" field lives on the Instagram object, not the Page
+      // object — subscribing with the Instagram Business Account id (using
+      // the Page access token, which the IG account inherits permissions
+      // from) is what actually turns on comment webhook delivery.
+      const subscribeUrl = new URL(`${GRAPH}/${instagramAccount.id}/subscribed_apps`)
+      subscribeUrl.searchParams.set("subscribed_fields", "comments,messages")
       subscribeUrl.searchParams.set("access_token", page.access_token)
 
       const subscribeResponse = await fetch(subscribeUrl.toString(), {
@@ -169,16 +173,16 @@ export async function GET(request: NextRequest) {
 
       if (!subscribeResponse.ok || subscribeData.error || subscribeData.success !== true) {
         console.error(
-          "[Instagram OAuth] Page webhook subscription failed:",
+          "[Instagram OAuth] Instagram webhook subscription failed:",
           subscribeData.error || subscribeData,
         )
       } else {
         console.log(
-          `[Instagram OAuth] Page ${page.id} (${username}) subscribed to app webhook.`,
+          `[Instagram OAuth] Instagram account ${instagramAccount.id} (${username}) subscribed to app webhook.`,
         )
       }
     } catch (error) {
-      console.error("[Instagram OAuth] Page webhook subscription request failed:", error)
+      console.error("[Instagram OAuth] Instagram webhook subscription request failed:", error)
     }
 
     // 5. Save the Instagram Business Account and Page Access Token.
