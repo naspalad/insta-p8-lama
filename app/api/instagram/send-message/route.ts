@@ -1,4 +1,3 @@
-
 import { type NextRequest, NextResponse } from "next/server"
 import { getSupabaseServerClient } from "@/lib/supabase-server"
 
@@ -56,9 +55,15 @@ export async function POST(request: NextRequest) {
     // 2. Get the connected Instagram account from Supabase
     const supabase = await getSupabaseServerClient()
 
+    // id and business_account_id are Postgres bigint columns. Over
+    // PostgREST that comes back as a JSON number, and Instagram/Facebook
+    // ids are 17 digits — past what a JS number can hold exactly — so
+    // both must be cast to text here, or some ids get silently rounded
+    // to a different id (String() below would then just stringify the
+    // already-wrong number).
     const { data: user, error: userError } = await supabase
       .from("users")
-      .select("id, access_token, business_account_id, username")
+      .select("id::text, access_token, business_account_id::text, username")
       .eq("id", userId)
       .single()
 
@@ -86,7 +91,7 @@ export async function POST(request: NextRequest) {
     }
 
     const pageAccessToken = user.access_token
-    const businessAccountId = String(user.business_account_id)
+    const businessAccountId = user.business_account_id
 
     // 4. Send DM using Meta Unified Login / Graph API v26.0
     // Endpoint:
