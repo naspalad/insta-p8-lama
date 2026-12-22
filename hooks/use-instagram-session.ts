@@ -46,6 +46,21 @@ function saveAccounts(accounts: InstagramAccount[]) {
   window.dispatchEvent(new CustomEvent(ACCOUNTS_UPDATED_EVENT))
 }
 
+// Merge newly-approved accounts into the existing list, replacing any
+// entry that shares an id (e.g. a reconnect with a refreshed profile pic).
+function mergeAccounts(existing: InstagramAccount[], incoming: InstagramAccount[]): InstagramAccount[] {
+  const merged = [...existing]
+  for (const account of incoming) {
+    const idx = merged.findIndex((a) => a.id === account.id)
+    if (idx >= 0) {
+      merged[idx] = account
+    } else {
+      merged.push(account)
+    }
+  }
+  return merged
+}
+
 export function useInstagramSession() {
   const [accounts, setAccounts] = useState<InstagramAccount[]>([])
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null)
@@ -59,29 +74,41 @@ export function useInstagramSession() {
     const callbackUserId = searchParams.get("userId")
     const callbackUsername = searchParams.get("username")
     const callbackProfilePic = searchParams.get("profilePic")
+    const callbackAccountsRaw = searchParams.get("accounts")
 
     let currentAccounts = loadAccounts()
 
     if (connected === "1" && callbackUserId && callbackUsername) {
-      const newAccount: InstagramAccount = {
-        id: callbackUserId,
-        username: callbackUsername,
-        profilePic: callbackProfilePic || null,
+      // Prefer the full "accounts" blob (every account approved in this
+      // OAuth round-trip) when present — falls back to the single
+      // userId/username pair for backward compatibility with older
+      // deployments of the callback route.
+      let incoming: InstagramAccount[] = [
+        {
+          id: callbackUserId,
+          username: callbackUsername,
+          profilePic: callbackProfilePic || null,
+        },
+      ]
+
+      if (callbackAccountsRaw) {
+        try {
+          const parsed = JSON.parse(decodeURIComponent(callbackAccountsRaw))
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            incoming = parsed
+          }
+        } catch {
+          // fall back to the single-account pair above
+        }
       }
 
-      const existingIndex = currentAccounts.findIndex(a => a.id === newAccount.id)
-      if (existingIndex >= 0) {
-        currentAccounts = [...currentAccounts]
-        currentAccounts[existingIndex] = newAccount
-      } else {
-        currentAccounts = [...currentAccounts, newAccount]
-      }
+      currentAccounts = mergeAccounts(currentAccounts, incoming)
 
       saveAccounts(currentAccounts)
-      localStorage.setItem(ACTIVE_KEY, newAccount.id)
+      localStorage.setItem(ACTIVE_KEY, callbackUserId)
 
       setAccounts(currentAccounts)
-      setActiveAccountId(newAccount.id)
+      setActiveAccountId(callbackUserId)
 
       router.replace("/dashboard")
       setIsLoading(false)
