@@ -232,15 +232,31 @@ export async function GET(request: NextRequest) {
       return redirectWithError(request, firstError || "Failed to save any connected account")
     }
 
-    // 6. Redirect to dashboard. Use the first successfully saved account
-    // for the query params (dashboard display), but every approved account
-    // has now been upserted into the users table above.
+    // 6. Redirect to dashboard. Pass EVERY saved account as a JSON blob
+    // (not just the first) so the frontend's localStorage-based account
+    // list (hooks/use-instagram-session.ts) picks up all of them — it
+    // previously only ever read a single userId/username pair from the
+    // query string, so approving several accounts at once left every
+    // account after the first invisible in the sidebar switcher even
+    // though they were all correctly saved to the database above.
     const primary = savedAccounts[0]
     const dashboardUrl = new URL("/dashboard", request.url)
     dashboardUrl.searchParams.set("instagram_connected", "1")
     dashboardUrl.searchParams.set("userId", primary.instagramIdStr)
     dashboardUrl.searchParams.set("username", primary.username)
     dashboardUrl.searchParams.set("accountsConnected", String(savedAccounts.length))
+    dashboardUrl.searchParams.set(
+      "accounts",
+      encodeURIComponent(
+        JSON.stringify(
+          savedAccounts.map((a) => ({
+            id: a.instagramIdStr,
+            username: a.username,
+            profilePic: a.profilePic,
+          })),
+        ),
+      ),
+    )
 
     if (primary.profilePic) {
       dashboardUrl.searchParams.set("profilePic", primary.profilePic)
